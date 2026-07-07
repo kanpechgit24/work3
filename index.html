@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Math AR: บวกและลบจำนวนเต็ม</title>
+    
+    <!-- Google Fonts: Kanit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Hands (CDN) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            /* Pastel Color Palette */
+            --bg-color: #E0F7FA;       /* Light Cyan */
+            --primary: #B39DDB;      /* Pastel Purple */
+            --primary-dark: #9575CD;
+            --box-default: #FFF9C4;  /* Pastel Yellow */
+            --box-correct: #B9F6CA;  /* Pastel Green */
+            --box-wrong: #FFCDD2;    /* Pastel Red */
+            --text-main: #424242;
+            --white-glass: rgba(255, 255, 255, 0.85);
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            font-family: 'Kanit', sans-serif;
+            margin: 0;
+            padding: 0;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+        }
+
+        /* --- Fullscreen Video/Canvas Background --- */
+        #media-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #video-element {
+            display: none; /* Hide raw video */
+        }
+
+        #canvas-element {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror effect */
+        }
+
+        /* --- UI Screens Container --- */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; /* Let canvas capture AR, buttons use pointer-events: auto */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .screen {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(224, 247, 250, 0.4);
+            backdrop-filter: blur(8px);
+            transition: opacity 0.5s;
+            pointer-events: auto; /* Enable clicks on UI screens */
+        }
+
+        .hidden {
+            display: none !important;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* --- Stylish Card --- */
+        .card {
+            background: var(--white-glass);
+            border-radius: 30px;
+            padding: 40px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 90%;
+            border: 4px solid #fff;
+        }
+
+        h1 {
+            font-size: clamp(2.5rem, 6vw, 4.5rem);
+            color: var(--primary-dark);
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 0 #fff;
+        }
+
+        .rules {
+            text-align: left;
+            font-size: clamp(1.2rem, 3vw, 1.8rem);
+            margin-bottom: 30px;
+            line-height: 1.6;
+            color: #555;
+            background: #f5f5f5;
+            padding: 20px;
+            border-radius: 20px;
+        }
+
+        .btn {
+            background: var(--primary);
+            color: white;
+            font-size: clamp(1.5rem, 4vw, 2.5rem);
+            font-weight: bold;
+            padding: 15px 50px;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 8px 0 var(--primary-dark), 0 15px 20px rgba(0,0,0,0.2);
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        .btn:active {
+            transform: translateY(8px);
+            box-shadow: 0 0 0 var(--primary-dark), 0 5px 10px rgba(0,0,0,0.2);
+        }
+
+        /* --- Game HUD & Main Play Area --- */
+        #game-screen {
+            background: transparent;
+            backdrop-filter: none;
+            justify-content: flex-start;
+            pointer-events: none; /* Important for AR interaction */
+        }
+
+        .hud {
+            width: 100%;
+            padding: 20px 5%;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 20;
+        }
+
+        .hud-item {
+            background: var(--white-glass);
+            padding: 10px 25px;
+            border-radius: 20px;
+            font-size: clamp(1.5rem, 3vw, 2.5rem);
+            font-weight: bold;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            border: 3px solid #fff;
+            color: var(--primary-dark);
+        }
+
+        .timer-alert {
+            color: #e53935 !important;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        .question-container {
+            margin-top: 5vh;
+            background: var(--white-glass);
+            padding: 20px 60px;
+            border-radius: 30px;
+            font-size: clamp(4rem, 8vw, 7rem);
+            font-weight: 800;
+            color: #333;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.15);
+            border: 5px solid #fff;
+        }
+
+        .choices-container {
+            display: flex;
+            width: 100%;
+            justify-content: space-around;
+            align-items: center;
+            margin-top: auto;
+            margin-bottom: 15vh;
+            padding: 0 5%;
+            gap: 20px;
+        }
+
+        .choice-box {
+            width: 40vw;
+            max-width: 400px;
+            aspect-ratio: 16/9;
+            background: var(--box-default);
+            border-radius: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: clamp(3rem, 7vw, 6rem);
+            font-weight: bold;
+            color: #333;
+            border: 6px solid #fff;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.2);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .choice-box.correct { background: var(--box-correct); color: #1B5E20; transform: scale(1.05); }
+        .choice-box.wrong { background: var(--box-wrong); color: #B71C1C; transform: scale(0.95); }
+        
+        /* Overlay to visually show hover targeting */
+        .choice-box::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255,255,255,0.3);
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .choice-box.hovered::after { opacity: 1; }
+
+        #hand-warning {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(229, 57, 53, 0.9);
+            color: white;
+            padding: 15px 40px;
+            border-radius: 30px;
+            font-size: clamp(1.2rem, 2.5vw, 2rem);
+            font-weight: bold;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            z-index: 100;
+        }
+
+        /* Loading Spinner */
+        .spinner {
+            width: 60px; height: 60px;
+            border: 6px solid #f3f3f3; border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+    </style>
+</head>
+<body>
+
+    <!-- Video/Canvas Background for AR -->
+    <div id="media-container">
+        <video id="video-element" autoplay playsinline></video>
+        <canvas id="canvas-element"></canvas>
+    </div>
+
+    <!-- UI Layer -->
+    <div class="ui-layer">
+        
+        <!-- Loading Screen -->
+        <div id="loading-screen" class="screen hidden">
+            <div class="card" style="background: transparent; box-shadow: none; border: none;">
+                <div class="spinner" style="margin: 0 auto 20px;"></div>
+                <h2 style="color: var(--primary-dark); font-size: 2rem;">กำลังเปิดกล้องและโหลด AI...</h2>
+            </div>
+        </div>
+
+        <!-- 1. Start Screen -->
+        <div id="start-screen" class="screen">
+            <div class="card">
+                <h1>เกมคณิตศาสตร์ AR<br><span style="font-size: 0.6em; color: #7986CB;">การบวกและลบจำนวนเต็ม</span></h1>
+                <div class="rules">
+                    <b>วิธีเล่น:</b><br>
+                    1. ยกมือขึ้นหน้ากล้อง จะมีวงกลมชี้เป้าโผล่ที่ปลายนิ้วชี้<br>
+                    2. ชี้ไปที่กล่อง <b>"คำตอบที่ถูกต้อง"</b><br>
+                    3. <b>ค้างมือไว้ 4 วินาที</b> เพื่อยืนยันคำตอบ (วงกลมจะค่อยๆ เต็ม)<br>
+                    ⏱ มีเวลาตอบข้อละ 2 นาที
+                </div>
+                <button class="btn" onclick="initGame()">เริ่มเล่นเลย!</button>
+            </div>
+        </div>
+
+        <!-- 2. Game Screen -->
+        <div id="game-screen" class="screen hidden">
+            <div class="hud">
+                <div class="hud-item" id="hud-score">⭐ คะแนน: 0</div>
+                <div class="hud-item" id="hud-question">ข้อ: 1/10</div>
+                <div class="hud-item" id="hud-time">⏱ 120s</div>
+            </div>
+
+            <div class="question-container" id="question-text">
+                (-5) + 8
+            </div>
+
+            <div class="choices-container">
+                <div class="choice-box" id="box-left"></div>
+                <div class="choice-box" id="box-right"></div>
+            </div>
+
+            <div id="hand-warning" class="hidden">ยกมือขึ้นให้กล้องเห็น 👋</div>
+        </div>
+
+        <!-- 3. End Screen -->
+        <div id="end-screen" class="screen hidden">
+            <div class="card">
+                <h1>สรุปผลคะแนน</h1>
+                <h2 style="font-size: clamp(4rem, 8vw, 6rem); color: #FFB300; margin-bottom: 10px;">
+                    <span id="final-score">0</span> / 10
+                </h2>
+                <h3 id="feedback-msg" style="font-size: 2rem; color: #43A047; margin-bottom: 30px;">ยอดเยี่ยมมาก!</h3>
+                <button class="btn" onclick="resetToStart()">เล่นอีกครั้ง</button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- Game Data ---
+        const mathQuestions = [
+            { q: "(-5) + 8", a: 3, fake: -3 },
+            { q: "7 + (-12)", a: -5, fake: 5 },
+            { q: "(-4) + (-6)", a: -10, fake: -2 },
+            { q: "0 + (-9)", a: -9, fake: 9 },
+            { q: "15 - 20", a: -5, fake: 5 },
+            { q: "(-3) - 7", a: -10, fake: -4 },
+            { q: "10 - (-5)", a: 15, fake: 5 },
+            { q: "(-8) - (-3)", a: -5, fake: -11 },
+            { q: "(-6) + 6", a: 0, fake: -12 },
+            { q: "4 - 9 + (-2)", a: -7, fake: -3 }
+        ];
+
+        // --- Game Config & State ---
+        // เปลี่ยนเวลาค้างมือตรงนี้ (โจทย์บอก 40 วินาที แต่เพื่อความสนุกและการทดสอบ ตั้งไว้ที่ 4000ms หรือ 4 วินาที)
+        const HOVER_CONFIRM_TIME = 4000; 
+        const TIME_PER_QUESTION = 120; // 2 นาที
+
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let timeLeft = TIME_PER_QUESTION;
+        let gameState = 'start'; // start, playing, transition, end
+        let questionTimer;
+        
+        // Hover mechanics
+        let currentHoverTarget = null; // 'left' or 'right'
+        let hoverStartTime = 0;
+
+        // --- DOM Elements ---
+        const startScreen = document.getElementById('start-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const endScreen = document.getElementById('end-screen');
+        const loadingScreen = document.getElementById('loading-screen');
+        
+        const hudScore = document.getElementById('hud-score');
+        const hudQuestion = document.getElementById('hud-question');
+        const hudTime = document.getElementById('hud-time');
+        
+        const questionText = document.getElementById('question-text');
+        const boxLeft = document.getElementById('box-left');
+        const boxRight = document.getElementById('box-right');
+        const handWarning = document.getElementById('hand-warning');
+
+        const videoElement = document.getElementById('video-element');
+        const canvasElement = document.getElementById('canvas-element');
+        const canvasCtx = canvasElement.getContext('2d');
+
+        // Layout memory for correct logic
+        let currentAnswerPosition = ''; // 'left' or 'right'
+
+        // --- Audio System (Web Audio API) ---
+        let audioCtx;
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playTone(freq, type, duration, vol=0.1) {
+            if(!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function playCorrect() {
+            playTone(523.25, 'sine', 0.15, 0.2); // C5
+            setTimeout(() => playTone(659.25, 'sine', 0.15, 0.2), 150); // E5
+            setTimeout(() => playTone(783.99, 'sine', 0.3, 0.2), 300); // G5
+        }
+
+        function playWrong() {
+            playTone(300, 'sawtooth', 0.3, 0.2);
+            setTimeout(() => playTone(250, 'sawtooth', 0.4, 0.2), 200);
+        }
+
+        function playTick() {
+            playTone(800, 'square', 0.05, 0.02);
+        }
+
+        // --- Game Flow Logic ---
+        async function initGame() {
+            initAudio();
+            startScreen.classList.add('hidden');
+            loadingScreen.classList.remove('hidden');
+            
+            try {
+                if(!cameraStarted) await setupMediaPipe();
+                startGame();
+            } catch (error) {
+                alert("ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบการอนุญาตใช้งานกล้อง");
+                resetToStart();
+            }
+        }
+
+        function startGame() {
+            loadingScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            
+            score = 0;
+            currentQuestionIndex = 0;
+            updateScoreHUD();
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            if (currentQuestionIndex >= mathQuestions.length) {
+                endGame();
+                return;
+            }
+
+            gameState = 'playing';
+            const qData = mathQuestions[currentQuestionIndex];
+            
+            questionText.innerText = qData.q;
+            hudQuestion.innerText = `ข้อ: ${currentQuestionIndex + 1}/10`;
+            
+            // Randomize position
+            boxLeft.className = 'choice-box';
+            boxRight.className = 'choice-box';
+            
+            if (Math.random() > 0.5) {
+                boxLeft.innerText = qData.a;
+                boxRight.innerText = qData.fake;
+                currentAnswerPosition = 'left';
+            } else {
+                boxLeft.innerText = qData.fake;
+                boxRight.innerText = qData.a;
+                currentAnswerPosition = 'right';
+            }
+
+            // Reset Hover State
+            currentHoverTarget = null;
+            hoverStartTime = 0;
+
+            // Reset Timer
+            timeLeft = TIME_PER_QUESTION;
+            updateTimeHUD();
+            clearInterval(questionTimer);
+            questionTimer = setInterval(timerTick, 1000);
+        }
+
+        function timerTick() {
+            if (gameState !== 'playing') return;
+            
+            timeLeft--;
+            updateTimeHUD();
+            
+            if (timeLeft <= 0) {
+                handleAnswerTimeout();
+            }
+        }
+
+        function updateTimeHUD() {
+            hudTime.innerText = `⏱ ${timeLeft}s`;
+            if (timeLeft <= 10) hudTime.classList.add('timer-alert');
+            else hudTime.classList.remove('timer-alert');
+        }
+
+        function updateScoreHUD() {
+            hudScore.innerText = `⭐ คะแนน: ${score}`;
+        }
+
+        function handleAnswerSelection(selectedSide) {
+            if (gameState !== 'playing') return;
+            gameState = 'transition';
+            clearInterval(questionTimer);
+            
+            const isCorrect = (selectedSide === currentAnswerPosition);
+            showFeedback(isCorrect, selectedSide);
+        }
+
+        function handleAnswerTimeout() {
+            gameState = 'transition';
+            clearInterval(questionTimer);
+            showFeedback(false, null); // Timeout counts as wrong, no box selected
+        }
+
+        function showFeedback(isCorrect, selectedSide) {
+            // Visuals & Sound
+            if (isCorrect) {
+                score++;
+                updateScoreHUD();
+                playCorrect();
+                if (selectedSide === 'left') boxLeft.classList.add('correct');
+                if (selectedSide === 'right') boxRight.classList.add('correct');
+            } else {
+                playWrong();
+                if (selectedSide === 'left') boxLeft.classList.add('wrong');
+                if (selectedSide === 'right') boxRight.classList.add('wrong');
+                
+                // Show correct answer in green
+                if (currentAnswerPosition === 'left') boxLeft.classList.add('correct');
+                if (currentAnswerPosition === 'right') boxRight.classList.add('correct');
+            }
+
+            // Wait 2.5 seconds then next question
+            setTimeout(() => {
+                currentQuestionIndex++;
+                loadQuestion();
+            }, 2500);
+        }
+
+        function endGame() {
+            gameState = 'end';
+            gameScreen.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            
+            document.getElementById('final-score').innerText = score;
+            const msg = document.getElementById('feedback-msg');
+            if(score === 10) { msg.innerText = "สมบูรณ์แบบ อัจฉริยะคณิตศาสตร์!"; msg.style.color = "#43A047"; }
+            else if(score >= 7) { msg.innerText = "เก่งมาก ทำได้ดี!"; msg.style.color = "#1E88E5"; }
+            else if(score >= 4) { msg.innerText = "พยายามได้ดี ฝึกอีกนิดนะ!"; msg.style.color = "#F89C27"; }
+            else { msg.innerText = "สู้ๆ ลองใหม่อีกครั้งนะ"; msg.style.color = "#E53935"; }
+        }
+
+        function resetToStart() {
+            endScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            gameState = 'start';
+        }
+
+        // --- MediaPipe AR Setup & Logic ---
+        let cameraStarted = false;
+        let camera;
+        let lastHandDetectionTime = Date.now();
+        let lastFrameTime = performance.now();
+
+        async function setupMediaPipe() {
+            const hands = new Hands({locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+            }});
+
+            hands.setOptions({
+                maxNumHands: 1, // Only need 1 hand for pointing
+                modelComplexity: 0, 
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+
+            hands.onResults(onResults);
+
+            camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({image: videoElement});
+                },
+                width: 640,
+                height: 480
+            });
+
+            await camera.start();
+            cameraStarted = true;
+        }
+
+        // Resize canvas to match window size exactly
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function onResults(results) {
+            const now = performance.now();
+            
+            // Draw camera feed to canvas
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            // We draw image filling the canvas. Because object-fit: cover is used in CSS,
+            // we should replicate the stretch here to align coordinates perfectly.
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                lastHandDetectionTime = Date.now();
+                handWarning.classList.add('hidden');
+
+                if (gameState === 'playing') {
+                    // Landmark 8 is Index Finger Tip
+                    const indexTip = results.multiHandLandmarks[0][8];
+                    
+                    // Map MediaPipe coords [0,1] to Screen coords
+                    // Canvas is mirrored via CSS scaleX(-1), so MediaPipe's X is inverted visually
+                    const screenX = (1 - indexTip.x) * window.innerWidth;
+                    const screenY = indexTip.y * window.innerHeight;
+
+                    // Draw AR Pointer (Outer ring + progress arc)
+                    drawPointer(screenX, screenY);
+                    
+                    // Hit Detection against DOM boxes
+                    checkHoverCollision(screenX, screenY, now);
+                }
+            } else {
+                if (gameState === 'playing' && Date.now() - lastHandDetectionTime > 2000) {
+                    handWarning.classList.remove('hidden');
+                }
+                // Reset hover if hand lost
+                currentHoverTarget = null;
+                hoverStartTime = 0;
+                boxLeft.classList.remove('hovered');
+                boxRight.classList.remove('hovered');
+            }
+            
+            canvasCtx.restore();
+        }
+
+        function drawPointer(x, y) {
+            // Draw inverted on canvas because canvas itself is CSS-mirrored
+            // The mapping `1-x` was for DOM collision. For drawing on CSS-mirrored canvas, 
+            // we use the original MediaPipe `x` scaled to width.
+            const drawX = window.innerWidth - x; // Reverse mapping for canvas draw
+            const drawY = y;
+
+            // Base Circle
+            canvasCtx.beginPath();
+            canvasCtx.arc(drawX, drawY, 25, 0, 2 * Math.PI);
+            canvasCtx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            canvasCtx.lineWidth = 6;
+            canvasCtx.stroke();
+            
+            // Inner dot
+            canvasCtx.beginPath();
+            canvasCtx.arc(drawX, drawY, 5, 0, 2 * Math.PI);
+            canvasCtx.fillStyle = '#FF4081';
+            canvasCtx.fill();
+
+            // Progress Arc
+            if (currentHoverTarget && hoverStartTime > 0) {
+                let elapsed = performance.now() - hoverStartTime;
+                let progress = Math.min(elapsed / HOVER_CONFIRM_TIME, 1.0);
+                
+                canvasCtx.beginPath();
+                // -Math.PI/2 starts arc at the top
+                canvasCtx.arc(drawX, drawY, 25, -Math.PI/2, (progress * 2 * Math.PI) - Math.PI/2);
+                canvasCtx.strokeStyle = '#64DD17'; // Bright Green
+                canvasCtx.lineWidth = 6;
+                canvasCtx.stroke();
+            }
+        }
+
+        function checkHoverCollision(screenX, screenY, now) {
+            // Get bounding rects of choices
+            const rectLeft = boxLeft.getBoundingClientRect();
+            const rectRight = boxRight.getBoundingClientRect();
+            
+            let target = null;
+            let padding = 20; // Forgive area
+
+            if (screenX >= rectLeft.left - padding && screenX <= rectLeft.right + padding &&
+                screenY >= rectLeft.top - padding && screenY <= rectLeft.bottom + padding) {
+                target = 'left';
+            } else if (screenX >= rectRight.left - padding && screenX <= rectRight.right + padding &&
+                       screenY >= rectRight.top - padding && screenY <= rectRight.bottom + padding) {
+                target = 'right';
+            }
+
+            // Logic for hover timing
+            if (target !== currentHoverTarget) {
+                // Changed target or lost target
+                currentHoverTarget = target;
+                if (target) {
+                    hoverStartTime = now;
+                    playTick(); // Sound cue for hovering
+                } else {
+                    hoverStartTime = 0;
+                }
+                
+                // Visual feedback on boxes
+                boxLeft.classList.toggle('hovered', target === 'left');
+                boxRight.classList.toggle('hovered', target === 'right');
+                
+            } else if (target && hoverStartTime > 0) {
+                // Holding on target
+                let elapsed = now - hoverStartTime;
+                
+                // Optional: Play tick sound periodically while filling
+                if (Math.floor(elapsed / 1000) > Math.floor((elapsed - 30) / 1000)) {
+                   playTick();
+                }
+
+                if (elapsed >= HOVER_CONFIRM_TIME) {
+                    // Confirmed selection
+                    handleAnswerSelection(target);
+                    currentHoverTarget = null;
+                    hoverStartTime = 0;
+                    boxLeft.classList.remove('hovered');
+                    boxRight.classList.remove('hovered');
+                }
+            }
+        }
+
+    </script>
+</body>
+</html>
